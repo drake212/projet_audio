@@ -1,0 +1,27 @@
+# Virtualenv
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Packaging
+*.egg-info/
+
+# Pytest
+.pytest_cache/
+
+# VS Code
+.vscode/
+
+# Données générées
+data/audio/*
+data/transcripts/*
+data/input/*
+data/segments/*
+
+# Conserver les dossiers
+!data/audio/.gitkeep
+!data/transcripts/.gitkeep
+!data/input/.gitkeep
+!data/segments/.gitkeep
