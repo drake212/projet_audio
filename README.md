@@ -32,7 +32,8 @@ projet-audio transcribe data/audio/fichier.wav --language fr
 projet-audio process "URL_YOUTUBE" fr --ipa
 projet-audio ipa data/transcripts/fichier.srt fr
 projet-audio textgrid data/transcripts/fichier.srt
-projet-audio textgrid data/transcripts/fichier.srt --multitier
+projet-audio textgrid data/transcripts/fichier.srt --multitier --prosody
+projet-audio textgrid-multicouche data/transcripts/fichier.srt
 pytest
 ```
 
@@ -48,15 +49,41 @@ Le fichier généré est :
 data/transcripts/fichier.TextGrid
 ```
 
-La commande multicouche ajoute un tier `words` avec un découpage naïf des mots. Si un fichier
-`fichier.ipa.srt` existe au même endroit, elle ajoute aussi un tier `ipa` :
+## Export Praat TextGrid multicouche
+
+La commande multicouche crée un fichier Praat avec quatre tiers pour préparer l'analyse
+prosodique :
 
 ```bash
-projet-audio textgrid data/transcripts/fichier.srt --multitier
+projet-audio textgrid-multicouche data/transcripts/fichier.srt
 ```
 
+La même sortie peut aussi être demandée avec la commande `textgrid` :
+
+```bash
+projet-audio textgrid data/transcripts/fichier.srt --multitier --prosody
+```
+
+Le fichier généré est :
+
+```bash
+data/transcripts/fichier.multitier.TextGrid
+```
+
+Les tiers produits sont :
+
+- `segments` : un intervalle par segment SRT, avec le texte complet ;
+- `words` : découpage naïf des mots, répartis uniformément dans chaque segment ;
+- `ipa` : segments IPA si `fichier.ipa.srt` existe, sinon intervalles alignés vides ;
+- `prosody` : première annotation automatique des pauses entre segments.
+
+Le découpage en mots est approximatif : il ne fait pas d'alignement acoustique et répartit les mots
+sur la durée du segment. Le tier `prosody` détecte seulement les pauses de 0,300 seconde ou plus
+dans cette première version ; il ne calcule pas la F0, l'intensité, ni les accents.
+
 Dans Praat, ouvrir le fichier avec `Open > Read from file...`, puis sélectionner le fichier
-`.TextGrid`.
+`.multitier.TextGrid`. Les tiers peuvent ensuite être affichés avec le signal audio correspondant
+pour annoter ou corriger la prosodie manuellement.
 
 ## Langues prévues
 

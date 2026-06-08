@@ -6,7 +6,7 @@ from rich import print
 from projet_audio.audio_tools import normalize_to_wav, split_by_duration
 from projet_audio.config import AUDIO_DIR, SEGMENTS_DIR, SUPPORTED_LANGUAGES, TRANSCRIPTS_DIR
 from projet_audio.ipa import convert_transcript_file, export_ipa_outputs
-from projet_audio.textgrid import export_textgrid
+from projet_audio.textgrid import export_multitier_textgrid, export_textgrid
 from projet_audio.transcriber import transcribe_file
 from projet_audio.youtube import download_audio
 
@@ -90,7 +90,35 @@ def ipa(
 def textgrid(
     input_file: Path,
     multitier: bool = typer.Option(False, "--multitier", help="Ajoute les tiers words et ipa."),
+    prosody: bool = typer.Option(False, "--prosody", help="Ajoute un tier prosody avec pauses."),
+    language: str | None = typer.Option(
+        None,
+        "--language",
+        "-l",
+        help="Langue IPA à tenter si aucun fichier .ipa.srt n'existe.",
+    ),
 ):
     """Exporte un fichier SRT en TextGrid Praat."""
-    output_path = export_textgrid(input_file, multitier)
+    if language is not None and language not in SUPPORTED_LANGUAGES:
+        raise typer.BadParameter("Langue supportée : fr, en, ar")
+
+    output_path = export_textgrid(input_file, multitier, prosody, language)
+    print(f"[green]TextGrid créé :[/green] {output_path}")
+
+
+@app.command("textgrid-multicouche")
+def textgrid_multicouche(
+    input_file: Path,
+    language: str | None = typer.Option(
+        None,
+        "--language",
+        "-l",
+        help="Langue IPA à tenter si aucun fichier .ipa.srt n'existe.",
+    ),
+):
+    """Exporte un TextGrid Praat multicouche avec segments, words, ipa et prosody."""
+    if language is not None and language not in SUPPORTED_LANGUAGES:
+        raise typer.BadParameter("Langue supportée : fr, en, ar")
+
+    output_path = export_multitier_textgrid(input_file, language)
     print(f"[green]TextGrid créé :[/green] {output_path}")

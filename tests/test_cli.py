@@ -66,3 +66,28 @@ def test_process_with_ipa_exports_after_transcription(monkeypatch):
         ("transcribe_file", cli.AUDIO_DIR / "episode.wav", cli.TRANSCRIPTS_DIR, "fr", "small", "cpu"),
         ("export_ipa_outputs", ["segment"], cli.TRANSCRIPTS_DIR, "fr", "episode"),
     ]
+
+
+def test_textgrid_multicouche_cli_creates_multitier_textgrid(tmp_path):
+    runner = CliRunner()
+    input_file = tmp_path / "episode.srt"
+    input_file.write_text(
+        "1\n"
+        "00:00:00,000 --> 00:00:02,000\n"
+        "Bonjour à tous\n\n"
+        "2\n"
+        "00:00:02,500 --> 00:00:04,000\n"
+        "واش راك لاباس\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(cli.app, ["textgrid-multicouche", str(input_file)])
+
+    output_file = tmp_path / "episode.multitier.TextGrid"
+    assert result.exit_code == 0
+    assert output_file.exists()
+    content = output_file.read_text(encoding="utf-8")
+    assert 'name = "segments"' in content
+    assert 'name = "words"' in content
+    assert 'name = "ipa"' in content
+    assert 'name = "prosody"' in content

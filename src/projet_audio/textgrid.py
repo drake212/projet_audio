@@ -4,6 +4,8 @@ from pathlib import Path
 
 
 SRT_TIMESTAMP_RE = re.compile(r"^(\d{2}):(\d{2}):(\d{2}),(\d{3})$")
+WORD_RE = re.compile(r"\w+(?:['’]\w+)*", re.UNICODE)
+DEFAULT_PAUSE_THRESHOLD = 0.300
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,9 @@ class TextGridInterval:
 class TextGridTier:
     name: str
     intervals: list[TextGridInterval]
+
+
+Segment = TextGridInterval
 
 
 def parse_srt_timestamp(timestamp: str) -> float:
@@ -54,25 +59,90 @@ def parse_srt(input_path: Path) -> list[TextGridInterval]:
     return intervals
 
 
-def split_words_uniformly(intervals: list[TextGridInterval]) -> list[TextGridInterval]:
-    word_intervals = []
-    for interval in intervals:
-        words = interval.text.split()
-        if not words:
-            continue
+def split_words_uniformly(
+    segment: TextGridInterval | list[TextGridInterval],
+) -> list[TextGridInterval]:
+    if isinstance(segment, list):
+        return split_all_words_uniformly(segment)
 
-        word_duration = (interval.xmax - interval.xmin) / len(words)
-        for index, word in enumerate(words):
-            word_start = interval.xmin + index * word_duration
-            word_end = interval.xmax if index == len(words) - 1 else word_start + word_duration
-            word_intervals.append(TextGridInterval(word_start, word_end, word))
+    words = WORD_RE.findall(segment.text)
+    if not words:
+        return []
+
+    word_duration = (segment.xmax - segment.xmin) / len(words)
+    word_intervals = []
+    for index, word in enumerate(words):
+        word_start = segment.xmin + index * word_duration
+        word_end = segment.xmax if index == len(words) - 1 else word_start + word_duration
+        word_intervals.append(TextGridInterval(word_start, word_end, word))
     return word_intervals
 
 
-def write_textgrid(tiers: list[TextGridTier], output_path: Path) -> Path:
+def split_all_words_uniformly(intervals: list[TextGridInterval]) -> list[TextGridInterval]:
+    word_intervals = []
+    for interval in intervals:
+        word_intervals.extend(split_words_uniformly(interval))
+    return word_intervals
+
+
+def build_segments_tier(segments: list[TextGridInterval]) -> TextGridTier:
+    return TextGridTier("segments", segments)
+
+
+def build_words_tier(segments: list[TextGridInterval]) -> TextGridTier:
+    return TextGridTier("words", split_all_words_uniformly(segments))
+
+
+def build_ipa_tier(
+    segments: list[TextGridInterval],
+    ipa_segments: list[TextGridInterval] | None = None,
+) -> TextGridTier:
+    if ipa_segments is not None:
+        return TextGridTier("ipa", ipa_segments)
+    return TextGridTier(
+        "ipa",
+        [
+            TextGridInterval(segment.xmin, segment.xmax, "")
+            for segment in segments
+        ],
+    )
+
+
+def build_prosody_tier(
+    segments: list[TextGridInterval],
+    pause_threshold: float = DEFAULT_PAUSE_THRESHOLD,
+) -> TextGridTier:
+    if not segments:
+        return TextGridTier("prosody", [])
+
+    sorted_segments = sorted(segments, key=lambda segment: (segment.xmin, segment.xmax))
+    intervals = []
+    cursor = sorted_segments[0].xmin
+    grid_end = max(segment.xmax for segment in sorted_segments)
+
+    for segment in sorted_segments:
+        if segment.xmin > cursor:
+            label = "pause" if segment.xmin - cursor >= pause_threshold else ""
+            intervals.append(TextGridInterval(cursor, segment.xmin, label))
+        if segment.xmax > cursor:
+            intervals.append(TextGridInterval(max(cursor, segment.xmin), segment.xmax, ""))
+            cursor = segment.xmax
+
+    if cursor < grid_end:
+        intervals.append(TextGridInterval(cursor, grid_end, ""))
+
+    return TextGridTier("prosody", intervals)
+
+
+def write_textgrid(
+    tiers: list[TextGridTier],
+    output_path: Path,
+    xmin: float | None = None,
+    xmax: float | None = None,
+) -> Path:
     all_intervals = [interval for tier in tiers for interval in tier.intervals]
-    xmin = min((interval.xmin for interval in all_intervals), default=0)
-    xmax = max((interval.xmax for interval in all_intervals), default=0)
+    xmin = xmin if xmin is not None else min((interval.xmin for interval in all_intervals), default=0)
+    xmax = xmax if xmax is not None else max((interval.xmax for interval in all_intervals), default=0)
 
     lines = [
         'File type = "ooTextFile"',
@@ -93,17 +163,30 @@ def write_textgrid(tiers: list[TextGridTier], output_path: Path) -> Path:
     return output_path
 
 
-def export_textgrid(input_path: Path, multitier: bool = False) -> Path:
+def export_textgrid(
+    input_path: Path,
+    multitier: bool = False,
+    prosody: bool = False,
+    language: str | None = None,
+) -> Path:
     segments = parse_srt(input_path)
-    tiers = [TextGridTier("segments", segments)]
+    tiers = [build_segments_tier(segments)]
 
     if multitier:
-        tiers.append(TextGridTier("words", split_words_uniformly(segments)))
-        ipa_path = input_path.with_name(f"{input_path.stem}.ipa.srt")
-        if ipa_path.exists():
-            tiers.append(TextGridTier("ipa", parse_srt(ipa_path)))
+        tiers.append(build_words_tier(segments))
+        tiers.append(build_ipa_tier(segments, _load_ipa_segments(input_path, segments, language)))
+    if prosody:
+        tiers.append(build_prosody_tier(segments))
 
-    return write_textgrid(tiers, input_path.with_suffix(".TextGrid"))
+    output_path = _output_path_for(input_path, multitier=multitier, prosody=prosody)
+    return write_textgrid(tiers, output_path)
+
+
+def export_multitier_textgrid(
+    input_path: Path,
+    language: str | None = None,
+) -> Path:
+    return export_textgrid(input_path, multitier=True, prosody=True, language=language)
 
 
 def _format_tier(
@@ -139,3 +222,35 @@ def _format_seconds(value: float) -> str:
 
 def _escape_textgrid_text(text: str) -> str:
     return text.replace('"', '""')
+
+
+def _load_ipa_segments(
+    input_path: Path,
+    segments: list[TextGridInterval],
+    language: str | None,
+) -> list[TextGridInterval] | None:
+    ipa_path = input_path.with_name(f"{input_path.stem}.ipa.srt")
+    if ipa_path.exists():
+        return parse_srt(ipa_path)
+    if language is None:
+        return None
+
+    try:
+        from projet_audio.ipa import text_to_ipa
+
+        return [
+            TextGridInterval(
+                segment.xmin,
+                segment.xmax,
+                text_to_ipa(segment.text.strip(), language) if segment.text.strip() else "",
+            )
+            for segment in segments
+        ]
+    except Exception:
+        return None
+
+
+def _output_path_for(input_path: Path, multitier: bool, prosody: bool) -> Path:
+    if multitier or prosody:
+        return input_path.with_name(f"{input_path.stem}.multitier.TextGrid")
+    return input_path.with_suffix(".TextGrid")
