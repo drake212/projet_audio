@@ -30,6 +30,7 @@ projet-audio prepare data/audio/fichier.m4a
 projet-audio split data/audio/fichier.wav --max-minutes 20
 projet-audio transcribe data/audio/fichier.wav --language fr
 projet-audio process "URL_YOUTUBE" fr --ipa
+projet-audio process "URL_YOUTUBE" fr --prefer-youtube-subtitles
 projet-audio ipa data/transcripts/fichier.srt fr
 projet-audio textgrid data/transcripts/fichier.srt
 projet-audio textgrid data/transcripts/fichier.srt --multitier
@@ -57,6 +58,35 @@ projet-audio textgrid data/transcripts/fichier.srt --multitier
 
 Dans Praat, ouvrir le fichier avec `Open > Read from file...`, puis sélectionner le fichier
 `.TextGrid`.
+
+## Utiliser les sous-titres YouTube existants
+
+La commande `process` peut utiliser les sous-titres déjà fournis par YouTube avant de lancer
+Faster-Whisper :
+
+```bash
+projet-audio process "URL_YOUTUBE" fr --prefer-youtube-subtitles
+```
+
+Avec cette option, l'application cherche d'abord des sous-titres manuels dans la langue demandée,
+puis des sous-titres automatiques YouTube dans cette même langue. Si elle en trouve, elle les
+télécharge en WebVTT, les convertit en segments internes, puis exporte les mêmes fichiers
+TXT, SRT et JSON que la transcription Whisper dans `data/transcripts/`. Faster-Whisper n'est alors
+pas lancé.
+
+Si aucun sous-titre n'est disponible pour la langue exacte (`fr`, `en` ou `ar`), le pipeline
+continue normalement avec le téléchargement audio, la préparation WAV, puis la transcription
+Whisper.
+
+Pour imposer l'utilisation des sous-titres YouTube et échouer quand ils sont absents :
+
+```bash
+projet-audio process "URL_YOUTUBE" en --youtube-subtitles-only
+```
+
+Les sous-titres YouTube ont une qualité variable, surtout en automatique. Leur disponibilité dépend
+de la vidéo et des langues publiées par YouTube. Pour l'arabe dialectal algérien, utiliser `ar`
+comme langue YouTube.
 
 ## Langues prévues
 
